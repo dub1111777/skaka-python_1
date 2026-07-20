@@ -25,7 +25,11 @@
 import asyncio
 import httpx
 
+#----------------------
+#검증 추가
 from schema import Weather, Country, IPInfo
+#----------------------
+from pydantic import ValidationError
 
 import pandas as pd
 import time
@@ -65,99 +69,139 @@ async def collect_data():
 if __name__ == "__main__":
 
     data = asyncio.run(
-    collect_data()
+        collect_data()
     )
 
-    weather_data = Weather(
-    **data[0]
-    )
+    try:
+        weather_data = Weather(**data[0])
+        country_data = Country(**data[1])
+        ip_data = IPInfo(**data[2])
+
+        print(weather_data)
+        print(country_data)
+        print(ip_data)
+
+        # ---------------------
+        # 딕셔너리 형태로 변경
+        # ---------------------
+
+        save_data = [
+            weather_data.model_dump(),
+            country_data.model_dump(),
+            ip_data.model_dump()
+        ]
+
+        print(save_data)
+
+        # ---------------------
+        # CSV 저장
+        # ---------------------
+
+        os.makedirs(
+            "data",
+            exist_ok=True
+        )
+
+        df = pd.DataFrame(
+            save_data
+        )
+
+        start = time.time()
+
+        df.to_csv(
+            "data/result.csv",
+            index=False
+        )
+
+        csv_write_time = time.time() - start
+
+        print(
+            f"CSV 저장 시간 : {csv_write_time:.5f}초"
+        )
+
+        # ---------------------
+        # Parquet 저장
+        # ---------------------
+
+        start = time.time()
+
+        df.to_parquet(
+            "data/result.parquet",
+            index=False
+        )
+
+        parquet_write_time = time.time() - start
+
+        print(
+            f"Parquet 저장 시간 : {parquet_write_time:.5f}초"
+        )
+
+        # ---------------------
+        # 읽기 시간 측정
+        # ---------------------
+
+        start = time.time()
+
+        pd.read_csv(
+            "data/result.csv"
+        )
+
+        csv_read_time = time.time() - start
 
 
-    country_data = Country(
-    **data[1]
-    )
+        start = time.time()
+
+        pd.read_parquet(
+            "data/result.parquet"
+        )
+
+        parquet_read_time = time.time() - start
 
 
-    ip_data = IPInfo(
-    **data[2]
-    )
+        print(
+            f"CSV 읽기 시간 : {csv_read_time:.5f}초"
+        )
+
+        print(
+            f"Parquet 읽기 시간 : {parquet_read_time:.5f}초"
+        )
+
+        # ---------------------
+        # 파일 크기 측정
+        # ---------------------
+
+        csv_size = os.path.getsize(
+            "data/result.csv"
+        )
+
+        parquet_size = os.path.getsize(
+            "data/result.parquet"
+        )
 
 
-    print(weather_data)
-    print(country_data)
-    print(ip_data)
-
-    save_data = [
-    weather_data.model_dump(),
-    country_data.model_dump(),
-    ip_data.model_dump()
-    ]
-
-    print(save_data)
-
-    os.makedirs(
-        "data",
-        exist_ok=True
-    )
+        print("\n성능 비교 결과")
+        print("-" * 50)
+        print(
+            f"{'저장 형식':<10}{'쓰기(초)':<15}{'읽기(초)':<15}{'크기(bytes)':<15}"
+        )
+        print("-" * 50)
 
 
-    df = pd.DataFrame(
-        save_data
-    )
+        print(
+            f"{'CSV':<10}{csv_write_time:<15.5f}{csv_read_time:<15.5f}{csv_size:<15}"
+        )
+
+        print(
+            f"{'Parquet':<10}{parquet_write_time:<15.5f}{parquet_read_time:<15.5f}{parquet_size:<15}"
+        )
 
 
-    start = time.time()
-
-    df.to_csv(
-        "data/result.csv",
-        index=False
-    )
-
-    csv_write_time = time.time() - start
+    except httpx.HTTPError as e:
+        print("API 요청 실패")
+        print(e)
 
 
-    print(
-        f"CSV 저장 시간 : {csv_write_time:.5f}초"
-    )
-
-    start = time.time()
-
-    df.to_parquet(
-        "data/result.parquet",
-        index=False
-    )
-
-    parquet_write_time = time.time() - start
-
-
-    print(
-        f"Parquet 저장 시간 : {parquet_write_time:.5f}초"
-    )
-
-    start = time.time()
-
-    pd.read_csv(
-        "data/result.csv"
-    )
-
-    csv_read_time = time.time() - start
-
-
-
-    start = time.time()
-
-    pd.read_parquet(
-        "data/result.parquet"
-    )
-
-    parquet_read_time = time.time() - start
-
-
-
-    print(
-        f"CSV 읽기 시간 : {csv_read_time:.5f}초"
-    )
-
-    print(
-        f"Parquet 읽기 시간 : {parquet_read_time:.5f}초"
-    )
+    except ValidationError as e:
+        print("스키마 검증 실패")
+        print(e)
+        exit()
